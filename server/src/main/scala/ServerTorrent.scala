@@ -99,6 +99,13 @@ object ServerTorrent {
             metadata
           )
           _ <- fetchingMetadataDone.succeed(Phase.Ready(infoHash, serverTorrent))
+          // Keep this scope open for the lifetime of the daemon fiber so the
+          // swarm/torrent stay alive while clients use the ServerTorrent.
+          // The scope must not close right after the promise is completed,
+          // otherwise the swarm is released ("Swarm closed") and stats/piece
+          // downloads stop working. The pre-ZIO implementation used
+          // Resource.useForever here.
+          _ <- ZIO.never
         yield ()
       }
 

@@ -71,6 +71,9 @@ object SocketSession {
           .runDrain
           .forkDaemon
         ready <- fetchingMetadata.done
+        metadata = ready.serverTorrent.metadata.parsed
+        files = metadata.files.map(f => Message.File(f.path, f.length))
+        _ <- send(Message.TorrentMetadataReceived(messageInfoHash, metadata.name, files))
         _ <- sendStatsLoop(infoHash, ready, send)
       yield ()
     outcome.catchAll { _ =>

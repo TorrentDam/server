@@ -121,11 +121,13 @@ object Main extends ZIOAppDefault {
   )(using Dispatcher[IO], Logger[IO]): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       (torrentRegistry, createServerTorrent, torrentIndex, metadataRegistry) <- resources(dhtEnabled, dhtBootstrapNode)
+      appScope <- ZIO.scope
       makeTorrent: SocketSession.MakeTorrent =
         (infoHash, trackers) =>
-          ZIO.scoped {
-            torrentRegistry.getOrCreate(infoHash)(createServerTorrent(infoHash, trackers)).flatten
-          }
+          torrentRegistry
+            .getOrCreate(infoHash)(createServerTorrent(infoHash, trackers))
+            .flatten
+            .provideEnvironment(zio.ZEnvironment(appScope))
       handleSocket = SocketSession(makeTorrent, metadataRegistry, torrentIndex)
 
       handleGetTorrent = (infoHash: InfoHash) =>

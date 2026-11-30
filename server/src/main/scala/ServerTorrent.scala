@@ -70,44 +70,35 @@ object ServerTorrent {
     private def createInPhases(
       peerDiscoveryOutcome: Promise[Throwable, Phase.FetchingMetadata],
       infoHash: InfoHash
-    ): ZIO[Any, Throwable, Unit] =
-      ZIO.scoped {
-        for
-          swarm <- Interop.acquireCats {
-            Swarm(
-              peerDiscovery.discover(infoHash).covary[IO],
-              connect(infoHash)
-            )
-          }
-          fetchingMetadataDone <- Promise.make[Throwable, Phase.Ready]
-          countSignal: fs2.concurrent.Signal[cats.effect.IO, Int] = swarm.connected.count
-          fromPeersZ = countSignal.continuous.translate(Interop.ioToRIO).toZStream()
-          _ <- peerDiscoveryOutcome.succeed(
-            Phase.FetchingMetadata(fromPeersZ.catchAll(_ => ZStream.empty), fetchingMetadataDone.await)
+    ): ZIO[Scope, Throwable, Unit] =
+      for
+        swarm <- Interop.acquireCats {
+          Swarm(
+            peerDiscovery.discover(infoHash).covary[IO],
+            connect(infoHash)
           )
-          metadata <- metadataRegistry.get(infoHash).flatMap {
-            case Some(value) => ZIO.succeed(value)
-            case None        => fromEffect(DownloadMetadata(swarm))
-          }
-          _ <- ZIO.logInfo(s"Metadata downloaded")
-          _ <- metadataRegistry.put(infoHash, metadata)
-          torrent <- Interop.acquireCats(Torrent.make(metadata, swarm))
-          pieceStore <- PieceStore.disk(Paths.get("/tmp", s"bittorrent-${infoHash.toString}"))
-          serverTorrent <- create(
-            fromEffect(torrent.stats),
-            index => fetchPiece(torrent, pieceStore, index),
-            metadata
-          )
-          _ <- fetchingMetadataDone.succeed(Phase.Ready(infoHash, serverTorrent))
-          // Keep this scope open for the lifetime of the daemon fiber so the
-          // swarm/torrent stay alive while clients use the ServerTorrent.
-          // The scope must not close right after the promise is completed,
-          // otherwise the swarm is released ("Swarm closed") and stats/piece
-          // downloads stop working. The pre-ZIO implementation used
-          // Resource.useForever here.
-          _ <- ZIO.never
-        yield ()
-      }
+        }
+        fetchingMetadataDone <- Promise.make[Throwable, Phase.Ready]
+        countSignal: fs2.concurrent.Signal[cats.effect.IO, Int] = swarm.connected.count
+        fromPeersZ = countSignal.continuous.translate(Interop.ioToRIO).toZStream()
+        _ <- peerDiscoveryOutcome.succeed(
+          Phase.FetchingMetadata(fromPeersZ.catchAll(_ => ZStream.empty), fetchingMetadataDone.await)
+        )
+        metadata <- metadataRegistry.get(infoHash).flatMap {
+          case Some(value) => ZIO.succeed(value)
+          case None        => fromEffect(DownloadMetadata(swarm))
+        }
+        _ <- ZIO.logInfo(s"Metadata downloaded")
+        _ <- metadataRegistry.put(infoHash, metadata)
+        torrent <- Interop.acquireCats(Torrent.make(metadata, swarm))
+        pieceStore <- PieceStore.disk(Paths.get("/tmp", s"bittorrent-${infoHash.toString}"))
+        serverTorrent <- create(
+          fromEffect(torrent.stats),
+          index => fetchPiece(torrent, pieceStore, index),
+          metadata
+        )
+        _ <- fetchingMetadataDone.succeed(Phase.Ready(infoHash, serverTorrent))
+      yield ()
 
     private def fetchPiece(torrent: Torrent, pieceStore: PieceStore, index: Int): Task[Chunk[Byte]] =
       for

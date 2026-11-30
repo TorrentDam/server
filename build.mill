@@ -24,6 +24,11 @@ object server extends CommonSettings {
   def scalacOptions = Seq(
     "-Xkind-projector:underscores",
   )
+  // cats-effect-direct (via the bittorrent library) needs access to
+  // jdk.internal.vm.Continuation on Java 21+; without this flag the IO
+  // runtime dies with IllegalAccessError. Same as cmd/Dockerfile in
+  // the bittorrent repo.
+  def forkArgs = Seq("--add-exports", "java.base/jdk.internal.vm=ALL-UNNAMED")
   def mvnDeps = Seq(
     Deps.bittorrent.bittorrent,
     Deps.bittorrent.dht,

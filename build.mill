@@ -75,7 +75,7 @@ object Deps {
     val fs2 = "3.16.0"
     val `scodec-bits` = "1.2.4"
     val upickle = "2.0.0"
-    val http4s = "1.0.0-M40"
+    val http4s = "1.0.0-M50"
     val `cats-effect-cps` = "0.9.21"
     val woof = "0.9.0"
   }

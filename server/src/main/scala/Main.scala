@@ -125,7 +125,7 @@ object Main extends IOApp {
           NotFound("Torrent not found")
         }
 
-    def handleGetData(infoHash: InfoHash, fileIndex: FileIndex, rangeOpt: Option[Range]) =
+    def handleGetData(infoHash: InfoHash, fileIndex: FileIndex, rangeOpt: Option[Range], download: Boolean) =
       torrentRegistry.get(infoHash).allocated.value.flatMap {
         case Some((torrent: ServerTorrent, release)) =>
           if torrent.files.value.lift(fileIndex).isDefined then {
@@ -160,6 +160,8 @@ object Main extends IOApp {
             val mediaType =
               extension.flatMap(MediaType.forExtension).getOrElse(MediaType.application.`octet-stream`)
             val span0 = fileMapping.value(fileIndex)
+            val filename = file.path.lastOption.getOrElse(s"file-$fileIndex")
+            val disposition = if download then "attachment" else "inline"
             rangeOpt match {
               case Some(range) =>
                 val first = range.ranges.head.first
@@ -180,16 +182,16 @@ object Main extends IOApp {
                   dataStream(span),
                   `Content-Type`(mediaType),
                   `Accept-Ranges`.bytes,
+                  `Content-Disposition`(disposition, Map(ci"filename" -> filename)),
                   `Content-Range`(subRange, file.length.some),
                   `Content-Length`.unsafeFromLong(file.length - subRange.first)
                 )
               case None =>
-                val filename = file.path.lastOption.getOrElse(s"file-$fileIndex")
                 Ok(
                   dataStream(span0),
                   `Accept-Ranges`.bytes,
                   `Content-Type`(mediaType),
-                  `Content-Disposition`("inline", Map(ci"filename" -> filename)),
+                  `Content-Disposition`(disposition, Map(ci"filename" -> filename)),
                   `Content-Length`.unsafeFromLong(file.length)
                 )
             }
@@ -249,7 +251,7 @@ object Routes {
   def routes(
     handleSocket: IO[Response[IO]],
     handleGetTorrent: InfoHash => IO[Response[IO]],
-    handleGetData: (InfoHash, FileIndex, Option[Range]) => IO[Response[IO]],
+    handleGetData: (InfoHash, FileIndex, Option[Range], Boolean) => IO[Response[IO]],
   ): HttpApp[IO] = {
     import dsl.*
     Kleisli {
@@ -258,7 +260,8 @@ object Routes {
       case GET -> Root / "torrent" / InfoHash.fromString(infoHash) / "metadata" =>
         handleGetTorrent(infoHash)
       case req @ GET -> Root / "torrent" / InfoHash.fromString(infoHash) / "data" / FileIndexVar(index) =>
-        handleGetData(infoHash, index, req.headers.get[Range])
+        val download = req.params.get("download").exists(_.equalsIgnoreCase("true"))
+        handleGetData(infoHash, index, req.headers.get[Range], download)
       case _ => NotFound()
     }
   }

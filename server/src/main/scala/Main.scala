@@ -166,7 +166,7 @@ object Main extends IOApp {
                 val second = range.ranges.head.second
                 val advanced = span0.advance(fileMapping.pieceLength, first)
                 val span = second.fold(advanced) { second =>
-                  advanced.take(fileMapping.pieceLength, second - first)
+                  advanced.take(fileMapping.pieceLength, second - first + 1)
                 }
                 val subRange = rangeOpt match {
                   case Some(range) =>

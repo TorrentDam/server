@@ -1,104 +1,168 @@
+import cats.Show.Shown
+
+import java.nio.file.Paths
+import cats.data.OptionT
+import cats.effect.*
+import cats.effect.kernel.{Deferred, Ref}
+import cats.implicits.*
 import com.github.torrentdam.bittorrent.InfoHash
 import org.legogroup.woof.{Logger, given}
-import zio.{Promise, Ref, Scope, Task, UIO, ZIO}
 
-import java.util.concurrent.TimeUnit
+import scala.concurrent.duration.*
 
 trait TorrentRegistry {
-  def getOrCreate(infoHash: InfoHash)(createTorrent: ZIO[Scope, Throwable, ServerTorrent.Phase.PeerDiscovery])
-    : ZIO[Scope, Throwable, Task[ServerTorrent.Phase.PeerDiscovery]]
-  def get(infoHash: InfoHash): ZIO[Scope, Throwable, Option[ServerTorrent]]
+  import TorrentRegistry.Optional
+  def getOrCreate(infoHash: InfoHash)(createTorrent: Resource[IO, ServerTorrent.Phase.PeerDiscovery]): Resource[IO, IO[ServerTorrent.Phase.PeerDiscovery]]
+  def get(infoHash: InfoHash): Resource[Optional, ServerTorrent]
 }
 
 object TorrentRegistry {
 
+  type Optional[A] = OptionT[IO, A]
+
+  def apply()(using logger: Logger[IO]): IO[TorrentRegistry] =
+    for
+      ref <- Ref.of[IO, Registry](emptyRegistry)
+    yield new Impl(ref)
+
   case class UsageCountingCell(
-    get: Task[ServerTorrent.Phase.PeerDiscovery],
+    get: IO[ServerTorrent.Phase.PeerDiscovery],
     ready: Option[ServerTorrent],
-    close: UIO[Unit],
+    close: IO[Unit],
     count: Int,
     usedCount: Int
   )
 
-  def apply(): UIO[TorrentRegistry] =
-    for
-      ref <- Ref.make(Map.empty[InfoHash, UsageCountingCell])
-    yield Impl(ref)
+  private type Registry = Map[InfoHash, UsageCountingCell]
+  private val emptyRegistry: Registry = Map.empty
 
-  private class Impl(ref: Ref[Map[InfoHash, UsageCountingCell]]) extends TorrentRegistry {
+  private class Impl(ref: Ref[IO, Registry])(using
+    logger: Logger[IO]
+  ) extends TorrentRegistry {
+    import Logger.withLogContext
 
     def getOrCreate(
       infoHash: InfoHash
-    )(createTorrent: ZIO[Scope, Throwable, ServerTorrent.Phase.PeerDiscovery])
-      : ZIO[Scope, Throwable, Task[ServerTorrent.Phase.PeerDiscovery]] =
-      for
-        existing <- ref.modify { registry =>
-          registry.get(infoHash) match
-            case Some(cell) =>
-              val updatedCell = cell.copy(count = cell.count + 1, usedCount = cell.usedCount + 1)
-              (Some(updatedCell.get), registry.updated(infoHash, updatedCell))
-            case None => (None, registry)
-        }
-        get <- existing match
-          case Some(get) => ZIO.succeed(get)
-          case None =>
-            for
-              torrentDeferred <- Promise.make[Throwable, ServerTorrent.Phase.PeerDiscovery]
-              closeDeferred <- Promise.make[Nothing, Unit]
-              get = torrentDeferred.await
-              closeTorrent = closeDeferred.succeed(()).unit
-              cell = UsageCountingCell(get, None, closeTorrent, 1, 1)
-              _ <- ref.update(_.updated(infoHash, cell))
-              fiber <- createTorrent
-                .flatMap(phase => torrentDeferred.succeed(phase) *> cacheReadyPhase(phase))
-                .catchAll(e => torrentDeferred.fail(e))
-                .forkDaemon
-            yield get
-      yield get
+    )(
+      createTorrent: Resource[IO, ServerTorrent.Phase.PeerDiscovery]
+    ): Resource[IO, IO[ServerTorrent.Phase.PeerDiscovery]] =
+      Resource {
+        ref
+          .modify { registry =>
+            registry.get(infoHash) match {
+              case Some(cell) =>
+                val updatedCell = cell.copy(count = cell.count + 1, usedCount = cell.usedCount + 1)
+                val updatedRegistry = registry.updated(infoHash, updatedCell)
+                (updatedRegistry, Right(updatedCell.get))
+              case None =>
+                val torrentDeferred = Deferred.unsafe[IO, Either[Throwable, ServerTorrent.Phase.PeerDiscovery]]
+                val closeDeferred = Deferred.unsafe[IO, Unit]
+                val getTorrent = torrentDeferred.get.flatMap(IO.fromEither)
+                val closeTorrent = closeDeferred.complete(()).void
+                val createdCell = UsageCountingCell(getTorrent, none, closeTorrent, 1, 1)
+                val updatedRegistry = registry.updated(infoHash, createdCell)
+                (updatedRegistry, Left((createdCell.get, torrentDeferred.complete, closeDeferred.get)))
+            }
+          }
+          .flatMap {
+            case Right(get) =>
+              logger.debug(s"Found existing torrent") >>
+              IO.pure((get, release(infoHash)))
+            case Left((get, complete, waitClosed)) =>
+              logger.info(s"Make new torrent") >>
+              createTorrent
+                .use(phase =>
+                  complete(phase.asRight) >>
+                  cacheReadyPhase(phase).start >>
+                  waitClosed
+                )
+                .handleErrorWith { e =>
+                  logger.error(s"Could not create torrent $e") >>
+                    complete(e.asLeft)
+                }
+                .start
+                .as((get, release(infoHash)))
+          }
+          .withLogContext("infoHash", infoHash.toString)
+      }
 
-    def get(infoHash: InfoHash): ZIO[Scope, Throwable, Option[ServerTorrent]] =
-      for
-        torrent <- ref.modify { registry =>
-          registry.get(infoHash) match
-            case Some(cell) if cell.ready.isDefined =>
-              val updatedCell = cell.copy(count = cell.count + 1, usedCount = cell.usedCount + 1)
-              (cell.ready, registry.updated(infoHash, updatedCell))
-            case _ => (None, registry)
-        }
-      yield torrent
+    def get(infoHash: InfoHash): Resource[Optional, ServerTorrent] =
+      Resource {
+        for
+          torrent <- OptionT(
+            ref
+              .modify { registry =>
+                registry.get(infoHash) match {
+                  case Some(cell) if cell.ready.isDefined =>
+                    val updatedCell = cell.copy(count = cell.count + 1, usedCount = cell.usedCount + 1)
+                    val updatedRegistry = registry.updated(infoHash, updatedCell)
+                    (updatedRegistry, cell.ready)
+                  case _ =>
+                    (registry, none)
+                }
+              }
+          )
+          _ <- logger.debug(s"Found existing torrent").to[Optional]
+        yield (torrent, release(infoHash).to[Optional])
+      }
 
-    private def cacheReadyPhase(peerDiscovery: ServerTorrent.Phase.PeerDiscovery): Task[Unit] =
+    private def cacheReadyPhase(peerDiscovery: ServerTorrent.Phase.PeerDiscovery): IO[Unit] = {
       for
         fetchingMetadata <- peerDiscovery.done
         ready <- fetchingMetadata.done
         _ <- ref.update { registry =>
-          registry.updatedWith(ready.infoHash)(_.map(_.copy(ready = Some(ready.serverTorrent))))
+          registry.updatedWith(ready.infoHash)(
+            _.map(
+              _.copy(ready = ready.serverTorrent.some)
+            )
+          )
         }
       yield ()
+    }
 
-    private def release(infoHash: InfoHash): UIO[Unit] =
-      for
-        cell <- ref.modify { registry =>
+    private def release(infoHash: InfoHash)(using logger: Logger[IO]): IO[Unit] =
+      logger.debug(s"Release torrent") >>
+      ref
+        .modify { registry =>
           val cell = registry(infoHash)
           val updatedCell = cell.copy(count = cell.count - 1)
-          (updatedCell, registry.updated(infoHash, updatedCell))
+          (registry.updated(infoHash, updatedCell), updatedCell)
         }
-        _ <- if cell.count == 0 then scheduleClose(infoHash, _.usedCount == cell.usedCount)
-        else ZIO.unit
-      yield ()
+        .flatMap { cell =>
+          if cell.count == 0 then
+            scheduleClose(infoHash, _.usedCount == cell.usedCount)
+          else
+            logger.debug(s"Torrent is still in use ${cell.count}")
+        }
 
-    private def scheduleClose(infoHash: InfoHash, closeIf: UsageCountingCell => Boolean): UIO[Unit] =
-      val idleTimeout = zio.Duration(30, TimeUnit.MINUTES)
-      (for
-        _ <- ZIO.sleep(idleTimeout)
-        _ <- tryClose(infoHash, closeIf)
-      yield ()).forkDaemon.unit
+    private def scheduleClose(infoHash: InfoHash, closeIf: UsageCountingCell => Boolean)(using
+      logger: Logger[IO]
+    ): IO[Unit] = {
+      val idleTimeout = 30.minutes
+      val waitAndTry =
+        logger.debug(s"Schedule torrent closure in $idleTimeout") >>
+        IO.sleep(idleTimeout) >>
+        tryClose(infoHash, closeIf)
+      waitAndTry.start.void
+    }
 
-    private def tryClose(infoHash: InfoHash, closeIf: UsageCountingCell => Boolean): UIO[Unit] =
+    private def tryClose(infoHash: InfoHash, closeIf: UsageCountingCell => Boolean)(using
+      logger: Logger[IO]
+    ): IO[Unit] = {
       ref.modify { registry =>
-        registry.get(infoHash) match
-          case Some(cell) if closeIf(cell) => (cell.close, registry.removed(infoHash))
-          case _ => (ZIO.unit, registry)
+        registry.get(infoHash) match {
+          case Some(cell) if closeIf(cell) =>
+            (
+              registry.removed(infoHash),
+              cell.close >> logger.info(s"Closed torrent")
+            )
+          case _ =>
+            (
+              registry,
+              IO.unit
+            )
+        }
       }.flatten
+    }
   }
 }

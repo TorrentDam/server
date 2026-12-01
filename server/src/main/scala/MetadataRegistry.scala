@@ -1,23 +1,34 @@
+import cats.Monad
+import cats.implicits.*
+import cats.effect.implicits.*
+import cats.effect.Concurrent
+import cats.effect.kernel.Ref
 import com.github.torrentdam.bittorrent.InfoHash
 import com.github.torrentdam.bittorrent.TorrentMetadata.Lossless
-import zio.{Hub, Ref, Task, UIO, ZIO}
-import zio.stream.ZStream
+import fs2.Stream
+import fs2.concurrent.Topic
 
-trait MetadataRegistry {
-  def recent: Task[List[(InfoHash, Lossless)]]
-  def get(infoHash: InfoHash): Task[Option[Lossless]]
-  def put(infoHash: InfoHash, metadata: Lossless): Task[Boolean]
-  def subscribe: ZStream[Any, Nothing, (InfoHash, Lossless)]
+trait MetadataRegistry[F[_]] {
+
+  def recent: F[Iterable[(InfoHash, Lossless)]]
+
+  def get(infoHash: InfoHash): F[Option[Lossless]]
+
+  def put(infoHash: InfoHash, metadata: Lossless): F[Boolean]
+
+  def subscribe: Stream[F, (InfoHash, Lossless)]
 }
 
 object MetadataRegistry {
 
   case class State(map: Map[InfoHash, Lossless], list: List[(InfoHash, Lossless)]) {
+
     def put(infoHash: InfoHash, metadata: Lossless): Option[State] =
-      if map.contains(infoHash) then None
-      else Some(State(map.updated(infoHash, metadata), (infoHash, metadata) :: list))
+      if map.contains(infoHash) then none
+      else State(map.updated(infoHash, metadata), (infoHash, metadata) :: list).some
 
     def get(infoHash: InfoHash): Option[Lossless] = map.get(infoHash)
+
     def recent: List[(InfoHash, Lossless)] = list
   }
 
@@ -25,24 +36,36 @@ object MetadataRegistry {
     def empty: State = State(Map.empty, List.empty)
   }
 
-  def apply(): UIO[MetadataRegistry] =
+  def apply[F[_]: Concurrent](): F[MetadataRegistry[F]] =
     for
-      ref <- Ref.make(State.empty)
-      hub <- Hub.unbounded[(InfoHash, Lossless)]
-    yield new Impl(ref, hub)
+      ref <- Ref.of[F, State](State.empty)
+      topic <- Topic[F, (InfoHash, Lossless)]
+    yield {
 
-  private class Impl(ref: Ref[State], hub: Hub[(InfoHash, Lossless)]) extends MetadataRegistry {
-    def recent: Task[List[(InfoHash, Lossless)]] = ref.get.map(_.recent)
-    def get(infoHash: InfoHash): Task[Option[Lossless]] = ref.get.map(_.get(infoHash))
-    def put(infoHash: InfoHash, metadata: Lossless): Task[Boolean] =
-      for
-        success <- ref.modify { state =>
-          state.put(infoHash, metadata) match
-            case Some(updated) => (true, updated)
-            case None         => (false, state)
-        }
-        _ <- if success then hub.publish((infoHash, metadata)) else ZIO.unit
-      yield success
-    def subscribe: ZStream[Any, Nothing, (InfoHash, Lossless)] = ZStream.fromHub(hub)
-  }
+      new MetadataRegistry[F] {
+
+        def recent: F[Iterable[(InfoHash, Lossless)]] =
+          ref.get.map(_.recent)
+
+        def get(infoHash: InfoHash): F[Option[Lossless]] =
+          ref.get.map(_.get(infoHash))
+
+        def put(infoHash: InfoHash, metadata: Lossless): F[Boolean] =
+          ref
+            .modify { map =>
+              map.put(infoHash, metadata) match
+                case Some(state) => (state, true)
+                case None => (map, false)
+            }
+            .flatTap { success =>
+              Monad[F].whenA(success) {
+                topic.publish1((infoHash, metadata)).start
+              }
+            }
+
+        def subscribe: Stream[F, (InfoHash, Lossless)] = topic.subscribe(1)
+      }
+
+    }
+
 }

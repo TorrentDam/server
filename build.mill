@@ -38,6 +38,7 @@ object server extends CommonSettings {
     Deps.http4s.dsl,
     Deps.http4s.server,
     Deps.http4s.client,
+    Deps.`log4cats-slf4j`,
     Deps.`woof-core`,
     Deps.`woof-slf4j`,
     Deps.`cats-effect-cps`,
@@ -76,6 +77,7 @@ object Deps {
     val `scodec-bits` = "1.2.4"
     val upickle = "2.0.0"
     val http4s = "1.0.0-M50"
+    val log4cats = "2.8.0"
     val `cats-effect-cps` = "0.9.21"
     val woof = "0.9.0"
   }
@@ -95,6 +97,7 @@ object Deps {
     val server = mvn"org.http4s::http4s-ember-server::${Versions.http4s}"
     val client = mvn"org.http4s::http4s-ember-client::${Versions.http4s}"
   }
+  val `log4cats-slf4j` = mvn"org.typelevel::log4cats-slf4j::${Versions.log4cats}"
   val `cats-effect-cps` = mvn"com.github.rssh::cps-async-connect-cats-effect::${Versions.`cats-effect-cps`}"
   val `woof-core` = mvn"org.legogroup::woof-core::${Versions.woof}"
   val `woof-slf4j` = mvn"org.legogroup::woof-slf4j::${Versions.woof}"

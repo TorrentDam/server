@@ -89,17 +89,21 @@ object ServerTorrent {
           _ <- Resource.eval(
             peerDiscoveryOutcome.complete(FetchingMetadata(swarm.connected.count, fetchingMetadataDone.get))
           )
-          metadata <- Resource.eval(
-            metadataRegistry.get(infoHash).flatMap {
-              case Some(value) => value.pure[IO]
-              case None => DownloadMetadata(swarm).flatTap(metadataRegistry.put(infoHash, _))
-            }
-          )
-          _ <- Resource.eval(logger.info(s"Metadata downloaded"))
-          torrent <- Torrent.make(metadata, swarm)
-          pieceStore <- PieceStore.disk[IO](Paths.get(s"/tmp", s"bittorrent-${infoHash.toString}"))
-          serverTorrent <- Resource.eval(create(torrent, pieceStore))
-          _ <- Resource.eval(fetchingMetadataDone.complete(Phase.Ready(infoHash, serverTorrent)))
+          serverTorrent <- (
+            for
+              metadata <- Resource.eval(
+                metadataRegistry.get(infoHash).flatMap {
+                  case Some(value) => value.pure[IO]
+                  case None => DownloadMetadata(swarm).flatTap(metadataRegistry.put(infoHash, _))
+                }
+              )
+              _ <- Resource.eval(logger.info(s"Metadata downloaded"))
+              torrent <- Torrent.make(metadata, swarm)
+              pieceStore <- PieceStore.disk[IO](Paths.get(s"/tmp", s"bittorrent-${infoHash.toString}"))
+              serverTorrent <- Resource.eval(create(torrent, pieceStore))
+              _ <- Resource.eval(fetchingMetadataDone.complete(Phase.Ready(infoHash, serverTorrent)))
+            yield serverTorrent
+          ).onError(e => Resource.eval(fetchingMetadataDone.fail(e)))
         yield serverTorrent
 
       for

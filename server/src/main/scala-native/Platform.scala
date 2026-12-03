@@ -2,6 +2,7 @@ package com.github.lavrov.bittorrent.app.server
 
 import cats.arrow.FunctionK
 import cats.effect.IO
+import cats.effect.std.Dispatcher
 import org.legogroup.woof.Logger
 import org.typelevel.log4cats.LoggerFactory
 import org.typelevel.log4cats.{Logger => CatsLogger}
@@ -10,7 +11,7 @@ object Platform {
 
   def registerSignalHandler: IO[Unit] = IO.unit
 
-  def registerSlf4j(logger: Logger[IO]): IO[Unit] = IO.unit
+  def registerSlf4j(logger: Logger[IO])(using Dispatcher[IO]): IO[Unit] = IO.unit
 
   def loggerFactory(using logger: Logger[IO]): LoggerFactory[IO] =
     new LoggerFactory[IO] {

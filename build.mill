@@ -68,8 +68,7 @@ object server extends Module {
     // Match the Scala/Scala Native versions the bittorrent library's native artifacts are built with.
     override def scalaVersion = Deps.Versions.scala
     def scalaNativeVersion = Deps.Versions.scalaNative
-    // Main is in the root package, which Mill's main class discovery does not find.
-    override def mainClass = Task { Some("Main") }
+    override def mainClass = Task { Some("com.github.lavrov.bittorrent.app.server.Main") }
     def moduleDeps = Seq(protocol.native)
     override def sources = Task.Sources(
       moduleDir / "src" / "main" / "scala",

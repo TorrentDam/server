@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import cats.arrow.FunctionK
 import cats.effect.IO
 import org.legogroup.woof.Logger

@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import cats.syntax.all.*
 import cats.effect.syntax.all.*
 import cats.data.{Kleisli, OptionT}

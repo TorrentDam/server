@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import cats.Show.Shown
 
 import java.nio.file.Paths

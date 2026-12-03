@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import cats.Monad
 import cats.implicits.*
 import cats.effect.implicits.*

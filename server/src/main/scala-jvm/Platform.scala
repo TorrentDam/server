@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import cats.effect.IO
 import org.legogroup.woof.Logger
 import org.legogroup.woof.slf4j.registerSlf4j

@@ -22,8 +22,10 @@
           imports = [ typelevel-nix.typelevelShell ];
           name = "torrentdam-server-shell";
           # libcrypto is needed at link time by Scala Native's javalib
-          # (java.security.MessageDigest) when building server.native.nativeLink
+          # (java.security.MessageDigest) when building server.native.nativeLink;
+          # LIBRARY_PATH lets clang's linker resolve -lcrypto
           packages = [ mill pkgs.openssl ];
+          LIBRARY_PATH = "${pkgs.openssl.out}/lib";
           typelevelShell = {
             jdk.package = pkgs.jdk25;
             native.enable = true;

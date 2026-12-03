@@ -19,8 +19,8 @@ object protocol extends Module {
   }
   object native extends CommonSettings, ScalaNativeModule, PlatformScalaModule {
     // Match the Scala version the bittorrent library's native artifacts are built with.
-    override def scalaVersion = Versions.scala
-    def scalaNativeVersion = Versions.scalaNative
+    override def scalaVersion = Deps.Versions.scala
+    def scalaNativeVersion = Deps.Versions.scalaNative
     def mvnDeps = Seq(
       // upickle only publishes Scala Native artifacts from 3.3.0 onwards
       Deps.upickleNative,
@@ -66,8 +66,8 @@ object server extends Module {
 
   object native extends Shared, ScalaNativeModule {
     // Match the Scala/Scala Native versions the bittorrent library's native artifacts are built with.
-    override def scalaVersion = Versions.scala
-    def scalaNativeVersion = Versions.scalaNative
+    override def scalaVersion = Deps.Versions.scala
+    def scalaNativeVersion = Deps.Versions.scalaNative
     def moduleDeps = Seq(protocol.native)
     override def sources = Task.Sources(
       moduleDir / "src" / "main" / "scala",

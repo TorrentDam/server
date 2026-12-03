@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import cats.effect.kernel.Deferred
 import cats.effect.{Concurrent, IO, Resource}
 import cats.effect.std.Queue

@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import cats.effect.{Async, IO}
 import cats.effect.kernel.{Deferred, Ref}
 import cats.implicits.*

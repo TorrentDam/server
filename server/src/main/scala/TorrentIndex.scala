@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import cats.effect.{IO, Resource}
 import cats.effect.kernel.Ref
 import cats.syntax.all.*

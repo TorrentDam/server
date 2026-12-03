@@ -8,11 +8,13 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@v16
       - uses: DeterminateSystems/magic-nix-cache-action@v13
       - name: Setup dev environment
-        run: nix develop . --command sh -c 'echo "$PATH" >> "$GITHUB_PATH"'
+        run: nix develop . --command sh -c 'echo "$PATH" >> "$GITHUB_PATH"; echo "LIBRARY_PATH=$LIBRARY_PATH" >> "$GITHUB_ENV"'
       - name: Compile
         run: mill __.compile
+      - name: Link native binary
+        run: mill server.native.nativeLink
       - name: Build distributable
-        run: mill server.assembly
+        run: mill server.jvm.assembly
       - name: Short revision hash
         id: rev
         run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"

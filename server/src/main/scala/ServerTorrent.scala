@@ -1,3 +1,5 @@
+package com.github.lavrov.bittorrent.app.server
+
 import java.nio.file.Paths
 import ServerTorrent.Phase.FetchingMetadata
 import cats.syntax.all.*

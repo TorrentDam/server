@@ -31,7 +31,7 @@ object protocol extends Module {
 
 object server extends Module {
 
-  trait Shared extends CommonSettings {
+  trait Shared extends CommonSettings, PlatformScalaModule {
     def scalacOptions = Seq(
       "-Xkind-projector:underscores",
     )

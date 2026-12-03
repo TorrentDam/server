@@ -3,7 +3,7 @@ package com.github.lavrov.bittorrent.app.server
 import cats.arrow.FunctionK
 import cats.effect.IO
 import cats.effect.std.Dispatcher
-import org.legogroup.woof.Logger
+import org.legogroup.woof.{Logger, given}
 import org.typelevel.log4cats.LoggerFactory
 import org.typelevel.log4cats.{Logger => CatsLogger}
 

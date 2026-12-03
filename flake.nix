@@ -25,7 +25,12 @@
           # (java.security.MessageDigest) when building server.native.nativeLink;
           # LIBRARY_PATH lets clang's linker resolve -lcrypto
           packages = [ mill pkgs.openssl ];
-          LIBRARY_PATH = "${pkgs.openssl.out}/lib";
+          env = [
+            {
+              name = "LIBRARY_PATH";
+              value = "${pkgs.openssl.out}/lib";
+            }
+          ];
           typelevelShell = {
             jdk.package = pkgs.jdk25;
             native.enable = true;

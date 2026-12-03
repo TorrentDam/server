@@ -8,7 +8,6 @@ import fs2.io.file.Files
 import scodec.bits.ByteVector
 
 import scala.collection.immutable.BitSet
-import scala.jdk.StreamConverters.*
 
 trait PieceStore[F[_]] {
   def get(index: Int): F[Option[Stream[F, Byte]]]

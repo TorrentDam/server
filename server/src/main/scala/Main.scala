@@ -14,11 +14,8 @@ import org.http4s.headers.{Range, `Accept-Ranges`, `Content-Disposition`, `Conte
 import org.http4s.ember.server.EmberServerBuilder
 import org.http4s.{HttpApp, MediaType, Response}
 import org.legogroup.woof.{Logger, given}
-import org.legogroup.woof.slf4j.registerSlf4j
 import org.typelevel.log4cats.LoggerFactory
-import org.typelevel.log4cats.slf4j.Slf4jFactory
 import org.typelevel.ci.*
-import sun.misc.Signal
 import Routes.FileIndex
 import com.comcast.ip4s.{Host, SocketAddress}
 import org.http4s.ember.client.EmberClientBuilder
@@ -45,19 +42,14 @@ object Main extends IOApp {
     }
     given logger: Logger[IO] = !mkLogger
     given Dispatcher[IO] = !Dispatcher.sequential[IO]
-    !logger.registerSlf4j
-    given LoggerFactory[IO] = Slf4jFactory.create[IO]
-    !registerSignalHandler
+    !Platform.registerSlf4j(logger)
+    given LoggerFactory[IO] = Platform.loggerFactory
+    !Platform.registerSignalHandler
     val app: HttpWebSocketApp = !makeApp(dhtBootstrapNode)
     val bindPort = Option(System.getenv("PORT")).flatMap(_.toIntOption).getOrElse(9999)
     !serve(bindPort, app)
     ExitCode.Success
   }
-
-  def registerSignalHandler: IO[Unit] =
-    IO {
-      Signal.handle(new Signal("INT"), _ => System.exit(0))
-    }
 
   // suppress stack trace report to circumvent https://github.com/typelevel/cats-effect/issues/3086
   override def reportFailure(err: Throwable): IO[Unit] = IO.unit
@@ -225,7 +217,6 @@ object Main extends IOApp {
 
   def mkLogger: IO[Logger[IO]] = asyncScope[IO] {
     import org.legogroup.woof.{*, given}
-    import org.legogroup.woof.slf4j.*
     given Filter = Filter.atLeastLevel(LogLevel.Info)
     given Printer = JsonPrinter()
     !DefaultLogger.makeIo(Output.fromConsole[IO])

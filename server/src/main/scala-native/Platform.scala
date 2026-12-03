@@ -1,0 +1,45 @@
+import cats.arrow.FunctionK
+import cats.effect.IO
+import org.legogroup.woof.Logger
+import org.typelevel.log4cats.LoggerFactory
+import org.typelevel.log4cats.{Logger => CatsLogger}
+
+object Platform {
+
+  def registerSignalHandler: IO[Unit] = IO.unit
+
+  def registerSlf4j(logger: Logger[IO]): IO[Unit] = IO.unit
+
+  def loggerFactory(using logger: Logger[IO]): LoggerFactory[IO] =
+    new LoggerFactory[IO] {
+      def getLogger: CatsLogger[IO] = bridge
+      def getLoggerFromName(name: String): CatsLogger[IO] = bridge
+
+      private def bridge: CatsLogger[IO] =
+        new CatsLogger[IO] {
+          def trace(msg: => String): IO[Unit] = logger.trace(msg)
+          def trace(t: Throwable)(msg: => String): IO[Unit] = logger.trace(t)(msg)
+          def debug(msg: => String): IO[Unit] = logger.debug(msg)
+          def debug(t: Throwable)(msg: => String): IO[Unit] = logger.debug(t)(msg)
+          def info(msg: => String): IO[Unit] = logger.info(msg)
+          def info(t: Throwable)(msg: => String): IO[Unit] = logger.info(t)(msg)
+          def warn(msg: => String): IO[Unit] = logger.warn(msg)
+          def warn(t: Throwable)(msg: => String): IO[Unit] = logger.warn(t)(msg)
+          def error(msg: => String): IO[Unit] = logger.error(msg)
+          def error(t: Throwable)(msg: => String): IO[Unit] = logger.error(t)(msg)
+          def mapK[G[_]](f: FunctionK[IO, G]): CatsLogger[G] =
+            new CatsLogger[G] {
+              def trace(msg: => String): G[Unit] = f(bridge.trace(msg))
+              def trace(t: Throwable)(msg: => String): G[Unit] = f(bridge.trace(t)(msg))
+              def debug(msg: => String): G[Unit] = f(bridge.debug(msg))
+              def debug(t: Throwable)(msg: => String): G[Unit] = f(bridge.debug(t)(msg))
+              def info(msg: => String): G[Unit] = f(bridge.info(msg))
+              def info(t: Throwable)(msg: => String): G[Unit] = f(bridge.info(t)(msg))
+              def warn(msg: => String): G[Unit] = f(bridge.warn(msg))
+              def warn(t: Throwable)(msg: => String): G[Unit] = f(bridge.warn(t)(msg))
+              def error(msg: => String): G[Unit] = f(bridge.error(msg))
+              def error(t: Throwable)(msg: => String): G[Unit] = f(bridge.error(t)(msg))
+            }
+        }
+    }
+}

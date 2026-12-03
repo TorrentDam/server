@@ -16,7 +16,7 @@ object Platform {
   def loggerFactory(using logger: Logger[IO]): LoggerFactory[IO] =
     new LoggerFactory[IO] {
       def getLogger: CatsLogger[IO] = bridge
-      def getLoggerFromName(name: String): CatsLogger[IO] = bridge
+      def fromName(name: String): IO[CatsLogger[IO]] = IO.pure(bridge)
 
       private def bridge: CatsLogger[IO] =
         new CatsLogger[IO] {
@@ -30,7 +30,7 @@ object Platform {
           def warn(t: Throwable)(msg: => String): IO[Unit] = logger.doLog(LogLevel.Warn, s"$msg\n$t")
           def error(msg: => String): IO[Unit] = logger.error(msg)
           def error(t: Throwable)(msg: => String): IO[Unit] = logger.doLog(LogLevel.Error, s"$msg\n$t")
-          def mapK[G[_]](f: FunctionK[IO, G]): CatsLogger[G] =
+          override def mapK[G[_]](f: FunctionK[IO, G]): CatsLogger[G] =
             new CatsLogger[G] {
               def trace(msg: => String): G[Unit] = f(bridge.trace(msg))
               def trace(t: Throwable)(msg: => String): G[Unit] = f(bridge.trace(t)(msg))

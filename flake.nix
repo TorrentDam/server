@@ -21,7 +21,9 @@
         devShells.default = pkgs.devshell.mkShell {
           imports = [ typelevel-nix.typelevelShell ];
           name = "torrentdam-server-shell";
-          packages = [ mill ];
+          # libcrypto is needed at link time by Scala Native's javalib
+          # (java.security.MessageDigest) when building server.native.nativeLink
+          packages = [ mill pkgs.openssl ];
           typelevelShell = {
             jdk.package = pkgs.jdk25;
             native.enable = true;
